@@ -63,8 +63,13 @@ struct TableSidebar: View {
 							SchemaHeader(name: schema, count: items.count, open: open,
 							             unsaved: items.contains { session.isUnsaved(table: $0.id) },
 							             selected: session.activeTab == Session.databaseTabID(schema),
-							             scrollY: scrollY) {
-								if session.expanded.contains(schema) { session.expanded.remove(schema) } else { session.expanded.insert(schema) }
+							             scrollY: scrollY) { stuck in
+								if session.expanded.contains(schema) {
+									session.expanded.remove(schema)
+									// 맨 위에 붙은 머리로 접으면 내용 높이만 줄고 스크롤은 그대로라 목록 전체가 사라져 보였다 (사용자 2026-11-30)
+									// → 접은 그 DB 머리가 맨 위에 오게 옮긴다
+									if stuck { DispatchQueue.main.async { proxy.scrollTo("db:" + schema, anchor: .top) } }
+								} else { session.expanded.insert(schema) }
 							} openOverview: {
 								session.queryPanel?.open = false
 								session.openDatabase(schema)
@@ -91,6 +96,7 @@ struct TableSidebar: View {
 									Button("데이터베이스 삭제…", role: .destructive) { session.requestDropDatabase(schema) }
 								}
 							}
+							.id("db:" + schema)
 						}
 					}
 				}
@@ -112,6 +118,12 @@ struct TableSidebar: View {
 			// 탭을 바꾸면 그 테이블의 DB 를 펼치고, 가려져 있으면 보이는 곳까지만 스크롤한다
 			.onChange(of: session.activeTab) { _, id in
 				guard let id, let t = session.table(id) else { return }
+				if searchText.isEmpty && !session.expanded.contains(t.schema) { session.expanded.insert(t.schema) }
+				DispatchQueue.main.async { reveal(t, proxy: proxy) }
+			}
+			// 처음 접속하면 탭 복원(activeTab)이 사이드바가 뜨기 전에 끝나 위 onChange 가 안 불려 보던 테이블로 안 갔다 (사용자 2026-11-30)
+			.onAppear {
+				guard let id = session.activeTab, let t = session.table(id) else { return }
 				if searchText.isEmpty && !session.expanded.contains(t.schema) { session.expanded.insert(t.schema) }
 				DispatchQueue.main.async { reveal(t, proxy: proxy) }
 			}
@@ -212,8 +224,8 @@ struct SchemaHeader: View {
 	var selected = false
 	/// 사이드바 스크롤 위치. 내 위치가 여기와 같고(맨 위에 붙음) 스크롤이 내려가 있으면 "붙은 상태"
 	var scrollY: CGFloat = 0
-	/// > 꺾쇠: 펼치기·접기
-	let toggle: () -> Void
+	/// > 꺾쇠: 펼치기·접기 (맨 위에 붙은 채로 눌렀는지를 넘긴다)
+	let toggle: (_ stuck: Bool) -> Void
 	/// DB 이름(나머지 자리): DB 개요 탭 열기
 	var openOverview: () -> Void = {}
 	@State private var hover = false
@@ -231,7 +243,7 @@ struct SchemaHeader: View {
 				.rotationEffect(.degrees(open ? 90 : 0))
 				.frame(width: 22, height: 30)
 				.contentShape(Rectangle())
-				.onTapGesture { withAnimation(.easeOut(duration: 0.15)) { toggle() } }
+				.onTapGesture { let s = stuck; withAnimation(.easeOut(duration: 0.15)) { toggle(s) } }
 				.help(open ? "접기" : "펼치기")
 			Image(systemName: "cylinder.split.1x2")
 				.font(.system(size: 13))
