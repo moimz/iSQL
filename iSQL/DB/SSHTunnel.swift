@@ -82,7 +82,9 @@ final class SSHTunnel: @unchecked Sendable {
 		p.standardError = tunnel.stderr
 		tunnel.stderr.fileHandleForReading.readabilityHandler = { [weak tunnel] h in
 			let d = h.availableData
-			guard let tunnel, !d.isEmpty, let s = String(data: d, encoding: .utf8) else { return }
+			// ssh 가 끝나 EOF 면 빈 Data 로 끝없이 불려 CPU 를 400% 가까이 썼다 (2026-11-30, 맥북 2.9.4 (225)) → 바로 뗀다
+			guard let tunnel, !d.isEmpty else { h.readabilityHandler = nil; return }
+			guard let s = String(data: d, encoding: .utf8) else { return }
 			tunnel.lock.withLock { tunnel.errorText += s }
 		}
 		try p.run()
