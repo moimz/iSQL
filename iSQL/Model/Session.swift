@@ -213,6 +213,8 @@ final class Session {
 				self?.state = .connecting(step)
 			}
 			tunnel = t
+			// ssh 가 스스로 끝나면 끊긴 것으로 (다시 열지는 않는다, 사용자 2026-11-30)
+			t?.onExit = { [weak self] in Task { @MainActor in self?.tunnelLost() } }
 			conn = c
 			attachLog(c)
 			sideEndpoint = t.map { ("127.0.0.1", Int($0.localPort)) } ?? (server.host, server.port)
@@ -238,6 +240,17 @@ final class Session {
 			if dialect.isAuthFailure(error) { authFailed = true; Self.failSeq += 1; authFailCount = Self.failSeq }
 			state = .failed(error.localizedDescription)
 		}
+	}
+
+	/// SSH 터널이 스스로 끝났을 때: 접속을 닫고 "접속 실패" 로 둔다. 창은 onLost 로 그 서버 정보 화면으로 간다
+	@ObservationIgnored var onLost: (() -> Void)?
+	@MainActor
+	private func tunnelLost() {
+		guard let server, state == .connected || { if case .connecting = state { true } else { false } }() else { return }
+		disconnect()
+		self.server = server
+		state = .failed("SSH 터널이 끊어졌습니다 (네트워크 끊김 · 잠자기 등).")
+		onLost?()
 	}
 
 	/// 마지막 접속이 아이디·비밀번호가 틀려 실패했는지 (MySQL 1045) → 창이 로그인 시트를 띄운다

@@ -13,6 +13,12 @@ final class SSHTunnel: @unchecked Sendable {
 	private let lock = NSLock()
 
 	var isRunning: Bool { process.isRunning }
+	/// ssh 가 스스로 끝났을 때 (네트워크 끊김 · 잠자기 등). close() 로 닫을 때는 안 불린다
+	private var exitHandler: (@Sendable () -> Void)?
+	var onExit: (@Sendable () -> Void)? {
+		get { lock.withLock { exitHandler } }
+		set { lock.withLock { exitHandler = newValue } }
+	}
 
 	private init(process: Process, localPort: UInt16) {
 		self.process = process
@@ -87,6 +93,7 @@ final class SSHTunnel: @unchecked Sendable {
 			guard let s = String(data: d, encoding: .utf8) else { return }
 			tunnel.lock.withLock { tunnel.errorText += s }
 		}
+		p.terminationHandler = { [weak tunnel] _ in tunnel?.onExit?() }
 		try p.run()
 		TunnelRegistry.add(p.processIdentifier)
 
@@ -106,6 +113,7 @@ final class SSHTunnel: @unchecked Sendable {
 	}
 
 	func close() {
+		onExit = nil
 		stderr.fileHandleForReading.readabilityHandler = nil
 		if process.isRunning { process.terminate() }
 		TunnelRegistry.remove(process.processIdentifier)

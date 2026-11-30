@@ -135,6 +135,11 @@ final class WindowModel {
 				if let tab = s.activeTab { self.park(tab, from: s) }
 			}
 		}
+		// SSH 터널이 끊기면 그 서버를 보고 있었을 때 서버 정보 화면으로 (사용자 2026-11-30)
+		s.onLost = { [weak self] in
+			guard let self, self.currentID == sid else { return }
+			self.showCurrentServerInfo(saved: AppState.shared.store?.servers.contains { $0.id == sid } ?? true)
+		}
 		sessions[server.id] = s
 		recordConnections()
 		Task { await s.connect(server, mysqlPassword: pw.mysql, sshSecret: pw.ssh) }
