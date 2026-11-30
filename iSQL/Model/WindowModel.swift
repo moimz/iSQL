@@ -167,8 +167,13 @@ final class WindowModel {
 		let plan = AutoConnect.plan(saved: saved)
 		guard let first = plan.first else { return }
 		open(first, focus: !openedFile && currentID == nil)
+		// 나머지도 미리 "접속 대기" 로 넣어 둔다: 제목 서버 메뉴에 처음부터 다 보이고, 거기서 고르면 바로 접속 (사용자 2026-11-30)
+		let rest = plan.dropFirst().filter { sessions[$0.id] == nil }
+		for s in rest { sessions[s.id] = Session() }
 		await waitSettled(first.id)
-		for s in plan.dropFirst() where sessions[s.id] == nil {
+		for s in rest {
+			// 기다리는 사이 사용자가 먼저 골라 접속했거나(접속 중 · 끝남) 메뉴에서 닫았으면 건너뛴다
+			guard sessions[s.id]?.state == .idle else { continue }
 			open(s, focus: false)
 			await waitSettled(s.id)
 		}

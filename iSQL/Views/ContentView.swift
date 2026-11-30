@@ -142,7 +142,11 @@ struct ServerSwitcher: View {
 	@State private var anchor = MenuAnchorBox()
 
 	var body: some View {
-		Button(action: showMenu) {
+		// 메뉴는 버튼 동작이 끝난 뒤에 띄운다: 동작 안에서 popUp(메뉴가 닫힐 때까지 안 돌아옴)을 부르면
+		// 그동안 본문이 다시 안 그려져, 메뉴를 열어 둔 사이 접속이 끝나도 접속 중 화면에 멈춰 있었다 (사용자 2026-11-30).
+		// DispatchQueue.main.async 로 띄우면 안 된다: 메인 큐 블록 안에서 메뉴가 도는 동안 메인 큐 · MainActor 작업이
+		// 전부 멈춰 차례 접속이 메뉴를 닫을 때까지 서 있었다 (시험 앱으로 확인). RunLoop.perform 은 그동안에도 돈다
+		Button { RunLoop.main.perform(inModes: [.default]) { showMenu() } } label: {
 			HStack(spacing: 7) {
 				if let s = model.current?.server {
 					Circle().fill(s.color.swiftUI ?? .secondary).frame(width: 9, height: 9)
@@ -210,7 +214,7 @@ struct ServerSwitcher: View {
 	/// macOS 26 메뉴는 항목 이미지(색 점)를 안 그려서, 항목을 SwiftUI 뷰로 직접 그린다
 	private func serverItem(_ s: Server) -> NSMenuItem {
 		let item = MenuAction.item(s.displayName) { model.open(s) }
-		item.view = MenuRowView(ServerMenuRow(server: s, state: model.state(s.id), current: model.currentID == s.id))
+		item.view = MenuRowView(ServerMenuRow(server: s, model: model))
 		return item
 	}
 }
@@ -225,10 +229,12 @@ struct MenuAnchor: NSViewRepresentable {
 }
 
 /// 접속한 서버 메뉴의 한 줄
+/// 상태는 그릴 때마다 model 에서 읽는다: 메뉴를 열어 둔 채 차례로 접속이 끝나도 뱃지가 바뀌게 (사용자 2026-11-30)
 private struct ServerMenuRow: View {
 	let server: Server
-	let state: Session.State?
-	let current: Bool
+	let model: WindowModel
+	private var state: Session.State? { model.state(server.id) }
+	private var current: Bool { model.currentID == server.id }
 
 	var body: some View {
 		HStack(spacing: 9) {
@@ -252,6 +258,7 @@ private struct ServerMenuRow: View {
 
 	private var badge: (String, Color)? {
 		switch state {
+		case .idle: ("접속 대기", .secondary)   // 앱을 열 때 차례를 기다리는 서버
 		case .connecting: ("접속하는 중", .orange)
 		case .failed: ("접속 실패", .red)
 		case .blocked: ("VPN 필요", .orange)
