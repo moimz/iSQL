@@ -145,22 +145,23 @@ final class TableData: ColumnOrderTracking {
 		if showFilter { showFilter = false } else { openFilterBar() }
 	}
 
-	/// ⌘F: 조건 줄을 연다 (열려 있어도 닫지 않고, 조건이 비었으면 지금 칸을 넣거나 첫 줄에 커서, 사용자 2026-12-04)
+	/// ⌘F: 조건 줄을 연다 (열려 있어도 닫지 않는다). 흰 테두리 칸이 있으면 "이 값으로 다시 찾기" 로 보고
+	/// 조건을 그 컬럼 = 값 한 줄로 바꿔 둔다(적용은 ↩), 없으면 첫 줄에 커서 (사용자 2026-12-04)
 	func openFilterBar() {
-		let empty = whereClause.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-			&& !filters.contains { $0.enabled && ($0.sql(dialect) != nil) }
-		if empty, let (r, i) = cursorCell, i < columns.count, r < rowCount {
-			let c = columns[i]
-			searchColumn(c.orgName.isEmpty ? c.name : c.orgName)
-			// 바이너리 칸은 컬럼만. NULL 이면 IS NULL
-			if !c.isBinary, let k = filters.firstIndex(where: { $0.id == focusFilterID }) {
-				if let text = value(r, i).string { filters[k].op = .eq; filters[k].value = text }
-				else { filters[k].op = .isNull; filters[k].value = "" }
-			}
-		} else {
-			showFilter = true
+		showFilter = true
+		guard let (r, i) = cursorCell, i < columns.count, r < rowCount else {
 			focusFilterID = filters.first?.id
+			return
 		}
+		let c = columns[i]
+		var row = FilterRow(column: c.orgName.isEmpty ? c.name : c.orgName)
+		// 바이너리 칸은 컬럼만. NULL 이면 IS NULL
+		if !c.isBinary {
+			if let text = value(r, i).string { row.value = text } else { row.op = .isNull }
+		}
+		filters = [row]
+		matchAll = true
+		focusFilterID = row.id
 	}
 
 	/// 필터 줄 (바꾸면 whereClause 를 다시 만든다)
