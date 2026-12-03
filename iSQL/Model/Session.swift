@@ -97,6 +97,10 @@ final class Session {
 	/// 이 맥에서 바꿔 아직 파일에 안 쓴 것 (nil = 지움)
 	@ObservationIgnored private var layoutChanges: [String: TableColumnLayout?] = [:]
 	@ObservationIgnored private var layoutSave: DispatchWorkItem?
+	/// DB 별 테이블 그룹 보기 설정 (DB 이름 → 설정, 없으면 평평하게). 저장한 서버면 iCloud Data/TableGroups (사용자 2026-12-04)
+	private(set) var tableGroups: [String: TableGroupSetting] = [:]
+	/// 사이드바에서 펼친 테이블 그룹 (TableGrouping key, 처음엔 모두 접힘)
+	var expandedGroups: Set<String> = [] { didSet { rememberTabs() } }
 	@ObservationIgnored private var privateOutputs: [String: QueryOutput] = [:]
 	/// 사이드바에서 펼친 루틴 묶음 ("DB|종류")
 	var expandedRoutineGroups: Set<String> = []
@@ -337,7 +341,7 @@ final class Session {
 	/// 서버별로 열린 탭·지금 탭·펼친 DB 를 기억한다 (이 맥에만)
 	private func rememberTabs() {
 		guard !holdMemory, let id = server?.id, state == .connected else { return }
-		TabMemory.save(server: id, tabs: tabs + parked, active: activeTab, expanded: expanded, pinned: pinned)
+		TabMemory.save(server: id, tabs: tabs + parked, active: activeTab, expanded: expanded, pinned: pinned, groups: expandedGroups)
 	}
 
 	/// 접속 뒤: 지난번 탭을 되살린다 (지금 없는 테이블은 뺀다)
@@ -354,6 +358,7 @@ final class Session {
 		activeTab = m.active.flatMap { tabs.contains($0) ? $0 : nil } ?? tabs.first
 		expanded = m.expanded.intersection(databases)
 		pinned = (m.pinned ?? []).intersection(tables.map(\.id))
+		expandedGroups = m.groups ?? []
 		holdMemory = false
 	}
 
@@ -817,6 +822,31 @@ final class Session {
 		await loadRoutines()
 		loadPrivateViews()
 		loadColumnLayouts()
+		loadTableGroups()
+	}
+
+	// MARK: 테이블 그룹 보기
+
+	func loadTableGroups() {
+		guard let id = server?.id, privateViewsSynced else { return }
+		let all = TableGroupStore.load(id)
+		if all != tableGroups { tableGroups = all }
+	}
+
+	/// 그룹 보기를 켜거나(설정) 끈다(nil). 저장 안 한 서버는 이 접속 동안만
+	func setTableGroup(_ db: String, _ setting: TableGroupSetting?) {
+		if setting == nil ? tableGroups[db] == nil : setting!.same(as: tableGroups[db]) { return }
+		tableGroups[db] = setting
+		guard let id = server?.id, privateViewsSynced else { return }
+		let merged = TableGroupStore.save(id, db: db, setting)
+		if merged != tableGroups { tableGroups = merged }
+	}
+
+	/// 이 테이블이 든 그룹을 펼친다 (탭을 열 때 사이드바에서 보이게)
+	func revealGroups(of t: TableInfo) {
+		guard let g = tableGroups[t.schema] else { return }
+		let keys = TableGrouping.groupKeys(for: t, setting: g)
+		if !keys.allSatisfy(expandedGroups.contains) { expandedGroups.formUnion(keys) }
 	}
 
 	// MARK: 표 컬럼 설정
@@ -866,7 +896,7 @@ final class Session {
 			privateViewsWatching = true
 			// 다른 맥에서 바뀌면 다시 읽는다
 			NotificationCenter.default.addObserver(forName: CloudWatcher.didChange, object: nil, queue: .main) { [weak self] _ in
-				MainActor.assumeIsolated { self?.loadPrivateViews(); self?.loadColumnLayouts() }
+				MainActor.assumeIsolated { self?.loadPrivateViews(); self?.loadColumnLayouts(); self?.loadTableGroups() }
 			}
 		}
 	}
@@ -1059,12 +1089,14 @@ enum TabMemory {
 		var expanded: Set<String>
 		/// 고정한 테이블 (예전 기록엔 없다)
 		var pinned: Set<String>?
+		/// 펼친 테이블 그룹 (예전 기록엔 없다)
+		var groups: Set<String>?
 	}
 
 	private static func key(_ id: UUID) -> String { "tabs.\(id.uuidString)" }
 
-	static func save(server: UUID, tabs: [String], active: String?, expanded: Set<String>, pinned: Set<String>) {
-		if let data = try? JSONEncoder().encode(Saved(tabs: tabs, active: active, expanded: expanded, pinned: pinned)) {
+	static func save(server: UUID, tabs: [String], active: String?, expanded: Set<String>, pinned: Set<String>, groups: Set<String>) {
+		if let data = try? JSONEncoder().encode(Saved(tabs: tabs, active: active, expanded: expanded, pinned: pinned, groups: groups)) {
 			UserDefaults.standard.set(data, forKey: key(server))
 		}
 	}

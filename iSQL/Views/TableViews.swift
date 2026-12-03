@@ -14,6 +14,8 @@ struct TableSidebar: View {
 	@State private var insetTop: CGFloat = 0
 	@State private var rowFrames = RowFrames()
 	@State private var position = ScrollPosition()
+	/// 테이블 그룹 보기 설정 시트를 띄울 DB
+	@State private var groupSheet: GroupSheetTarget?
 
 	var body: some View {
 		let found = session.search(searchText)
@@ -38,8 +40,16 @@ struct TableSidebar: View {
 									Text("테이블 없음").font(.callout).foregroundStyle(.tertiary)
 										.padding(.leading, 36).frame(height: 26)
 								}
-								ForEach(items) { t in
-									TableRow(table: t, pinned: session.pinned.contains(t.id),
+								ForEach(sidebarRows(schema: schema, items: items)) { row in
+								switch row {
+								case .group(let key, let title, let count, let level):
+									TableGroupRow(title: title, count: count, level: level, open: session.expandedGroups.contains(key)) {
+										withAnimation(.easeOut(duration: 0.15)) {
+											if session.expandedGroups.contains(key) { session.expandedGroups.remove(key) } else { session.expandedGroups.insert(key) }
+										}
+									}
+								case .table(let t, let title, let level):
+									TableRow(table: t, title: title, level: level, pinned: session.pinned.contains(t.id),
 									         matched: session.matchedColumns(t, searchText),
 									         selected: session.activeTab.map(Session.tableID(ofTab:)) == t.id,
 									         unsaved: session.isUnsaved(table: t.id))
@@ -54,6 +64,7 @@ struct TableSidebar: View {
 										.onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("sidebarContent")) }) { rowFrames.map[t.id] = $0 }
 										.onDisappear { rowFrames.map[t.id] = nil }
 										.id(t.id)
+								}
 								}
 								PrivateViewRows(session: session, schema: schema, search: searchText)
 								RoutineGroups(session: session, schema: schema, search: searchText)
@@ -77,6 +88,9 @@ struct TableSidebar: View {
 							.contextMenu {
 								// 보기 → 만들기 → 내보내기·복제·이름 → 삭제 (되돌릴 수 없는 것은 맨 아래)
 								Button("전체 테이블 보기") { session.openDatabase(schema) }
+								Button(session.tableGroups[schema] == nil ? "테이블을 그룹으로 보기…" : "테이블 그룹 설정…") {
+									groupSheet = GroupSheetTarget(db: schema)
+								}
 								Divider()
 								Button("새 테이블 만들기…") { session.createTableRequest = CreateTableRequest(schema: schema) }
 								NewRoutineMenu(session: session, schema: schema)
@@ -118,14 +132,19 @@ struct TableSidebar: View {
 			// 탭을 바꾸면 그 테이블의 DB 를 펼치고, 가려져 있으면 보이는 곳까지만 스크롤한다
 			.onChange(of: session.activeTab) { _, id in
 				guard let id, let t = session.table(id) else { return }
-				if searchText.isEmpty && !session.expanded.contains(t.schema) { session.expanded.insert(t.schema) }
+				if searchText.isEmpty { if !session.expanded.contains(t.schema) { session.expanded.insert(t.schema) }; session.revealGroups(of: t) }
 				DispatchQueue.main.async { reveal(t, proxy: proxy) }
 			}
 			// 처음 접속하면 탭 복원(activeTab)이 사이드바가 뜨기 전에 끝나 위 onChange 가 안 불려 보던 테이블로 안 갔다 (사용자 2026-11-30)
 			.onAppear {
 				guard let id = session.activeTab, let t = session.table(id) else { return }
-				if searchText.isEmpty && !session.expanded.contains(t.schema) { session.expanded.insert(t.schema) }
+				if searchText.isEmpty { if !session.expanded.contains(t.schema) { session.expanded.insert(t.schema) }; session.revealGroups(of: t) }
 				DispatchQueue.main.async { reveal(t, proxy: proxy) }
+			}
+			.sheet(item: $groupSheet) { target in
+				TableGroupSheet(db: target.db, current: session.tableGroups[target.db]) { setting in
+					session.setTableGroup(target.db, setting)
+				}
 			}
 			}
 
@@ -141,6 +160,7 @@ struct TableSidebar: View {
 				Spacer(minLength: 0)
 				Button {
 					session.expanded = session.expanded.isEmpty ? Set(session.databases) : []
+					if session.expanded.isEmpty { session.expandedGroups = [] }
 				} label: {
 					PillIcon(systemName: session.expanded.isEmpty ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
 				}
@@ -165,6 +185,17 @@ struct TableSidebar: View {
 
 	/// DB 머리 높이 (맨 위에 붙어서 그 아래 줄을 가린다)
 	private static let headerHeight: CGFloat = 34
+
+	/// 한 DB 의 줄: 그룹 보기를 켰고 검색 중이 아니면 나무로 (고정한 테이블은 맨 위에 평평하게), 아니면 그대로
+	private func sidebarRows(schema: String, items: [TableInfo]) -> [TableGrouping.Row] {
+		guard searchText.isEmpty, let g = session.tableGroups[schema] else {
+			return items.map { .table($0, title: $0.name, level: 0) }
+		}
+		let pins = items.filter { session.pinned.contains($0.id) }
+		let rest = items.filter { !session.pinned.contains($0.id) }
+		return pins.map { .table($0, title: $0.name, level: 0) }
+			+ TableGrouping.rows(db: schema, tables: rest, setting: g, expanded: session.expandedGroups)
+	}
 
 	/// 그 테이블 줄이 보이게: 이미 보이면 그대로, 위로 가려졌으면 붙은 DB 머리 바로 아래까지, 아래로 가려졌으면 맨 아래까지만.
 	/// proxy.scrollTo 는 붙은 DB 머리를 모르고 줄을 맨 위에 맞춰 머리 밑에 숨겼다 (사용자 2026-11-17)
@@ -282,6 +313,10 @@ struct SchemaHeader: View {
 /// 테이블 한 줄: 이름 ··· 코멘트 (자리가 모자라면 이름만, 코멘트는 툴팁)
 struct TableRow: View {
 	let table: TableInfo
+	/// 보이는 이름 (그룹 보기면 그룹 뒤에 남은 부분)
+	var title: String? = nil
+	/// 그룹 단계 (들여쓰기)
+	var level = 0
 	var pinned = false
 	let matched: [String]
 	var selected = false
@@ -294,7 +329,7 @@ struct TableRow: View {
 				Image(systemName: table.isView ? "eye" : "tablecells")
 					.font(.system(size: 11))
 					.foregroundStyle(selected ? Color.white.opacity(0.85) : .secondary)
-				NameAndComment(name: table.name, comment: table.comment, selected: selected)
+				NameAndComment(name: title ?? table.name, comment: table.comment, selected: selected)
 				if pinned {
 					Image(systemName: "pin.fill").font(.system(size: 9)).rotationEffect(.degrees(45))
 						.foregroundStyle(selected ? Color.white.opacity(0.85) : .orange)
@@ -309,7 +344,7 @@ struct TableRow: View {
 					.padding(.leading, 17)
 			}
 		}
-		.padding(.leading, 30)
+		.padding(.leading, 30 + CGFloat(level) * TableGroupRow.indent)
 		.padding(.trailing, 10)
 		.frame(minHeight: 26)
 		.frame(maxWidth: .infinity, alignment: .leading)
@@ -476,5 +511,109 @@ struct SidebarTableMenu: View {
 			case .submenu(let title, _): Button(title) {}.disabled(true)
 			}
 		}
+	}
+}
+
+/// 테이블 그룹 보기 설정 시트를 띄울 DB (sheet(item:) 로 띄워야 고른 DB 가 어긋나지 않는다)
+private struct GroupSheetTarget: Identifiable {
+	let id = UUID()
+	let db: String
+}
+
+/// 테이블 그룹 머리: 꺾쇠 · 폴더 · 이름 · 개수. 누르면 펼치고 접는다
+struct TableGroupRow: View {
+	static let indent: CGFloat = 14
+	let title: String
+	let count: Int
+	let level: Int
+	let open: Bool
+	let toggle: () -> Void
+	@State private var hover = false
+
+	var body: some View {
+		HStack(spacing: 6) {
+			Image(systemName: "chevron.right")
+				.font(.system(size: 9, weight: .bold))
+				.foregroundStyle(.secondary)
+				.rotationEffect(.degrees(open ? 90 : 0))
+				.frame(width: 10)
+			Image(systemName: open ? "folder" : "folder.fill")
+				.font(.system(size: 11))
+				.foregroundStyle(.secondary)
+			Text(title).lineLimit(1)
+			Spacer(minLength: 6)
+			Text("\(count)")
+				.font(.system(size: 10, weight: .medium))
+				.monospacedDigit()
+				.foregroundStyle(.secondary)
+		}
+		.padding(.leading, 16 + CGFloat(level) * Self.indent)
+		.padding(.trailing, 10)
+		.frame(minHeight: 26)
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.background(RoundedRectangle(cornerRadius: 6).fill(hover ? Color.primary.opacity(0.06) : .clear))
+		.padding(.horizontal, 6)
+		.contentShape(Rectangle())
+		.onHover { hover = $0 }
+		.onTapGesture(perform: toggle)
+	}
+}
+
+/// DB 우클릭 > 테이블을 그룹으로 보기: 구분 방식 · 최대 깊이 (서버 + DB 별로 기억, iCloud)
+struct TableGroupSheet: View {
+	let db: String
+	let current: TableGroupSetting?
+	/// nil = 그룹 보기 끄기
+	let apply: (TableGroupSetting?) -> Void
+	@Environment(\.dismiss) private var dismiss
+	@State private var split: TableGroupSetting.Split
+	@State private var depth: Int
+
+	init(db: String, current: TableGroupSetting?, apply: @escaping (TableGroupSetting?) -> Void) {
+		self.db = db
+		self.current = current
+		self.apply = apply
+		_split = State(initialValue: current?.split ?? .underscore)
+		_depth = State(initialValue: current?.depth ?? 3)
+	}
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 16) {
+			Text("\(db) 테이블을 그룹으로 보기").font(.headline)
+			Form {
+				Picker("그룹 구분 방식", selection: $split) {
+					ForEach(TableGroupSetting.Split.allCases, id: \.self) { Text($0.label).tag($0) }
+				}
+				.pickerStyle(.radioGroup)
+				Picker("최대 그룹 깊이", selection: $depth) {
+					ForEach(TableGroupSetting.depths, id: \.self) { Text("\($0)단계").tag($0) }
+				}
+				.pickerStyle(.segmented)
+				.fixedSize()
+			}
+			Text(example).font(.callout).foregroundStyle(.secondary)
+			HStack {
+				if current != nil {
+					Button("그룹 보기 끄기") { apply(nil); dismiss() }
+				}
+				Spacer()
+				Button("취소") { dismiss() }.keyboardShortcut(.cancelAction)
+				Button(current == nil ? "그룹으로 보기" : "적용") {
+					apply(TableGroupSetting(split: split, depth: depth))
+					dismiss()
+				}
+				.keyboardShortcut(.defaultAction)
+			}
+		}
+		.padding(20)
+		.frame(width: 400)
+	}
+
+	/// 고른 설정으로 이름이 어떻게 나뉘는지
+	private var example: String {
+		let name = split == .underscore ? "im_module_naddle_board_list" : "ImModuleNaddleBoardList"
+		let tk = TableGrouping.tokens(name, split)
+		let n = min(depth, tk.count - 1)
+		return "예: " + name + " → " + (tk[0..<n].map(\.text) + [String(name[tk[n].start...])]).joined(separator: " ▸ ")
 	}
 }
