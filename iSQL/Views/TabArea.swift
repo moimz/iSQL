@@ -82,9 +82,9 @@ struct TabArea: View {
 			mode: d?.mode,
 			setMode: { m in active?.mode = m },
 			filterOn: d.map { $0.showFilter } ?? o.map { $0.showSearch },
-			toggleFilter: {
-				if let d = active { d.mode = .data; d.toggleFilterBar() }
-				else if let o = activeOverview { o.showSearch.toggle(); if !o.showSearch { o.searchText = "" } }
+			openFilter: {
+				if let d = active { d.mode = .data; d.openFilterBar() }
+				else if let o = activeOverview { o.showSearch = true; o.focusSearchTick += 1 }
 			},
 			infoOn: d == nil ? nil : focusedInfoOn,
 			toggleInfo: {
@@ -194,7 +194,7 @@ struct TabArea: View {
 							.foregroundStyle((structure ? focusedInfoOn : (d.showFilter || !d.whereClause.isEmpty)) ? Color.accentColor : Color.primary)
 					}
 					.help(structure ? "테이블 정보 (⌥⌘I)"
-					      : d.whereClause.isEmpty ? "검색 (⌥⌘F)" : "검색 (⌥⌘F)\nWHERE \(d.whereClause)")
+					      : d.whereClause.isEmpty ? "검색 (⌘F)" : "검색 (⌘F)\nWHERE \(d.whereClause)")
 				}
 				ToolbarSpacer(.fixed)
 				ToolbarItem {
@@ -203,7 +203,7 @@ struct TabArea: View {
 				}
 				ToolbarSpacer(.fixed)
 			} else if let o = activeOverview, !resultsCoverFocused {
-				// DB 개요: 테이블 이름·코멘트 검색 (⌥⌘F)
+				// DB 개요: 테이블 이름·코멘트 검색 (⌘F)
 				ToolbarItem {
 					Button {
 						o.showSearch.toggle()
@@ -212,7 +212,7 @@ struct TabArea: View {
 						Image(systemName: "magnifyingglass")
 							.foregroundStyle(o.showSearch || o.isFiltered ? Color.accentColor : Color.primary)
 					}
-					.help("테이블 찾기 (⌥⌘F)")
+					.help("테이블 찾기 (⌘F)")
 				}
 				ToolbarSpacer(.fixed)
 			}

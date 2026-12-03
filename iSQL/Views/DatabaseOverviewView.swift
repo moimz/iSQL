@@ -22,6 +22,7 @@ struct DatabaseOverviewView: View {
 					Spacer(minLength: 0)
 				}
 				.onAppear { searchFocused = true }
+				.onChange(of: overview.focusSearchTick) { searchFocused = true }
 				Divider()
 			}
 			ZStack {

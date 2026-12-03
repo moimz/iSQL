@@ -39,6 +39,8 @@ final class DatabaseOverview: GridSource {
 	var selection = IndexSet()
 	/// 검색 줄 보이기 (제목바 검색 버튼·⌘F)
 	var showSearch = false
+	/// ⌘F 를 다시 누르면 검색칸에 커서를 다시 준다 (값이 바뀔 때마다)
+	var focusSearchTick = 0
 	/// 테이블 이름·코멘트 검색 (띄어 쓴 낱말 모두 포함)
 	var searchText = "" {
 		didSet { if searchText != oldValue { resort() } }

@@ -142,7 +142,11 @@ final class TableData: ColumnOrderTracking {
 
 	/// ⌘F: 조건 줄 켜고 끄기. 켤 때 걸린 조건이 없고 지금 칸이 있으면 그 컬럼 = 그 칸 값을 넣어 둔다 (적용은 사용자가 ↩, 사용자 2026-12-04)
 	func toggleFilterBar() {
-		if showFilter { showFilter = false; return }
+		if showFilter { showFilter = false } else { openFilterBar() }
+	}
+
+	/// ⌘F: 조건 줄을 연다 (열려 있어도 닫지 않고, 조건이 비었으면 지금 칸을 넣거나 첫 줄에 커서, 사용자 2026-12-04)
+	func openFilterBar() {
 		let empty = whereClause.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 			&& !filters.contains { $0.enabled && ($0.sql(dialect) != nil) }
 		if empty, let (r, i) = cursorCell, i < columns.count, r < rowCount {
@@ -155,6 +159,7 @@ final class TableData: ColumnOrderTracking {
 			}
 		} else {
 			showFilter = true
+			focusFilterID = filters.first?.id
 		}
 	}
 

@@ -9,7 +9,8 @@ struct TabCommands {
 	var setMode: (TableData.Mode) -> Void
 	/// 조건 줄(데이터) · 검색(DB 개요)을 켤 수 있는지, 켜져 있는지
 	var filterOn: Bool?
-	var toggleFilter: () -> Void
+	/// ⌘F: 열기만 (열려 있으면 커서만, 닫는 것은 툴바 버튼)
+	var openFilter: () -> Void
 	/// 테이블 정보 패널 (구조 보기로 바꿔서)
 	var infoOn: Bool?
 	var toggleInfo: () -> Void
@@ -51,8 +52,9 @@ struct ViewMenuItems: View {
 		Button("새로고침") { c?.refresh() }
 			.keyboardShortcut("r")
 			.disabled(c == nil)
-		Toggle("조건 줄", isOn: binding(c?.filterOn, c?.toggleFilter))
-			.keyboardShortcut("f")   // ⌘F (사용자 2026-12-04, 전엔 ⌥⌘F · 목록 검색은 ⇧⌘F 로)
+		// ⌘F 는 열기만 한다 (다른 앱처럼 · 사용자 2026-12-04). 전엔 ⌥⌘F 토글, 목록 검색은 ⇧⌘F 로
+		Button("검색") { c?.openFilter() }
+			.keyboardShortcut("f")
 			.disabled(c?.filterOn == nil)
 		Toggle("테이블 정보", isOn: binding(c?.infoOn, c?.toggleInfo))
 			.keyboardShortcut("i", modifiers: [.command, .option])

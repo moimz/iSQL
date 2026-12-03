@@ -285,11 +285,9 @@ struct FilterBar: View {
 							.onSubmit(apply)
 					}
 					Spacer(minLength: 8)
-					// 한 줄뿐이면 빼기 버튼은 자리만 차지하고 안 보인다 (비활성 버튼은 빈 알약처럼 보여서)
+					// 한 줄뿐이면 빼는 대신 비운다: 값은 비우고 조건은 = (컬럼은 그대로, 사용자 2026-12-04)
 					Button { remove(f.id) } label: { Image(systemName: "minus").frame(width: 14, height: 16) }
-						.help("이 조건 빼기")
-						.opacity(data.filters.count > 1 ? 1 : 0)
-						.allowsHitTesting(data.filters.count > 1)
+						.help(data.filters.count > 1 ? "이 조건 빼기" : "이 조건 비우기")
 					Button { add(after: f.id) } label: { Image(systemName: "plus").frame(width: 14, height: 16) }
 						.help("조건 더하기")
 				}
@@ -388,7 +386,13 @@ struct FilterBar: View {
 	}
 
 	private func remove(_ id: UUID) {
-		guard data.filters.count > 1 else { return }
+		guard data.filters.count > 1 else {
+			if let i = data.filters.firstIndex(where: { $0.id == id }) {
+				data.filters[i].op = .eq; data.filters[i].value = ""; data.filters[i].path = ""; data.filters[i].enabled = true
+				data.focusFilterID = id
+			}
+			return
+		}
 		data.filters.removeAll { $0.id == id }
 	}
 }
