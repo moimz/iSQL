@@ -158,8 +158,8 @@ struct TableSidebar: View {
 			.padding(.vertical, 8)
 		}
 		.background {
-			// ⌘F 로 검색칸
-			Button("") { searchFocused = true }.keyboardShortcut("f").hidden()
+			// ⇧⌘F 로 검색칸 (⌘F 는 조건 줄, 사용자 2026-12-04)
+			Button("") { searchFocused = true }.keyboardShortcut("f", modifiers: [.command, .shift]).hidden()
 		}
 	}
 

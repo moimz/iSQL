@@ -96,7 +96,7 @@ struct ServerSidebar: View {
 			if id != nil, model.currentID != nil { model.goHome() }
 		}
 		// ⌘F 로 검색칸
-		.background { Button("") { searchFocused = true }.keyboardShortcut("f").hidden() }
+		.background { Button("") { searchFocused = true }.keyboardShortcut("f", modifiers: [.command, .shift]).hidden() }
 		// 목록이 뒤로 스크롤되어 글자가 겹쳐 보였다 → safeAreaBar(목록 끝을 흐리게 가리는 막대) + 유리 알약
 		.safeAreaBar(edge: .bottom) {
 			HStack {

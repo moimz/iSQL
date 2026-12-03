@@ -52,7 +52,7 @@ struct ViewMenuItems: View {
 			.keyboardShortcut("r")
 			.disabled(c == nil)
 		Toggle("조건 줄", isOn: binding(c?.filterOn, c?.toggleFilter))
-			.keyboardShortcut("f", modifiers: [.command, .option])
+			.keyboardShortcut("f")   // ⌘F (사용자 2026-12-04, 전엔 ⌥⌘F · 목록 검색은 ⇧⌘F 로)
 			.disabled(c?.filterOn == nil)
 		Toggle("테이블 정보", isOn: binding(c?.infoOn, c?.toggleInfo))
 			.keyboardShortcut("i", modifiers: [.command, .option])

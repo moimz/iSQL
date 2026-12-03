@@ -37,7 +37,7 @@ final class DatabaseOverview: GridSource {
 	@ObservationIgnored private var sortState: (key: String, ascending: Bool)?
 	/// 표에서 고른 행 (보이는 순서 번호)
 	var selection = IndexSet()
-	/// 검색 줄 보이기 (제목바 검색 버튼·⌥⌘F)
+	/// 검색 줄 보이기 (제목바 검색 버튼·⌘F)
 	var showSearch = false
 	/// 테이블 이름·코멘트 검색 (띄어 쓴 낱말 모두 포함)
 	var searchText = "" {

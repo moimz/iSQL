@@ -14,7 +14,8 @@ enum QuickOpen {
 	}
 
 	/// 찾기. 빈 글이면 최근 연 것(최근이 앞)
-	static func search(_ query: String, tables: [TableInfo], databases: [String], recent: [String], limit: Int = 60) -> [Item] {
+	/// currentDB: 지금 보는 DB. 그 DB 의 테이블을 앞에 (사용자 2026-12-04)
+	static func search(_ query: String, tables: [TableInfo], databases: [String], recent: [String], currentDB: String = "", limit: Int = 60) -> [Item] {
 		let q = query.trimmingCharacters(in: .whitespaces).lowercased()
 		if q.isEmpty {
 			let byID = Dictionary(tables.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -32,6 +33,8 @@ enum QuickOpen {
 			if best == nil, !t.comment.isEmpty, t.comment.lowercased().contains(q) { best = 100 }
 			guard var s = best else { continue }
 			if let r = recentRank[t.id] { s += max(0, 40 - r * 2) }
+			// 같은 DB 는 한 단계 위로 (띄엄띄엄 걸린 것이 다른 DB 의 이름 앞부분 일치까지 넘지는 않게)
+			if !currentDB.isEmpty, t.schema == currentDB { s += 300 }
 			scored.append((s, t.name.count, Item(kind: .table(t))))
 		}
 		for d in databases {

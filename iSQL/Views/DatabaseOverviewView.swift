@@ -10,7 +10,7 @@ struct DatabaseOverviewView: View {
 
 	var body: some View {
 		VStack(spacing: 0) {
-			// 검색 줄 (제목바 검색 버튼·⌥⌘F): 테이블 이름·코멘트로 거른다
+			// 검색 줄 (제목바 검색 버튼·⌘F): 테이블 이름·코멘트로 거른다
 			if overview.showSearch {
 				HStack(spacing: 0) {
 					SidebarSearchField(text: $overview.searchText, prompt: "테이블 이름, 코멘트 검색", focused: $searchFocused)

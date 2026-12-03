@@ -13,7 +13,9 @@ struct QuickOpenView: View {
 		var recent = session.recent
 		// 빈 글일 때 지금 보는 탭은 빼고 (바로 앞에 본 것이 맨 위)
 		if query.isEmpty, let a = session.activeTab { recent.removeAll { $0 == Session.tableID(ofTab: a) } }
-		return QuickOpen.search(query, tables: session.tables, databases: session.databases, recent: recent)
+		// 지금 보는 탭의 DB (테이블 · DB 개요), 없으면 쿼리 패널 기본 DB
+		let db = session.activeTab.flatMap { a in Session.databaseOf(tab: a) ?? session.table(Session.tableID(ofTab: a))?.schema } ?? session.currentDB
+		return QuickOpen.search(query, tables: session.tables, databases: session.databases, recent: recent, currentDB: db)
 	}
 
 	var body: some View {
