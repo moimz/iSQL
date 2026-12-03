@@ -108,6 +108,8 @@ protocol GridSource: AnyObject {
 	var scrollOrigin: CGPoint { get set }
 	/// 편집할 수 없는 표에서 행을 두 번 누르면 (DB 개요: 그 테이블 열기)
 	func activateRow(_ row: Int)
+	/// 지금 칸(흰 테두리)이 바뀜 (행 하나를 골랐을 때만, 아니면 nil)
+	func cursorCellChanged(_ cell: (row: Int, col: Int)?)
 
 	/// 칸마다 고칠 수 있는지 (canEdit 인 표에서)
 	func isEditable(_ row: Int, _ col: Int) -> Bool
@@ -161,6 +163,7 @@ extension GridSource {
 	var cellMenuFirst: Bool { false }
 	func deleteRows(_ rows: IndexSet) -> Bool { false }
 	func activateRow(_ row: Int) {}
+	func cursorCellChanged(_ cell: (row: Int, col: Int)?) {}
 	func isEditable(_ row: Int, _ col: Int) -> Bool { true }
 	func choices(_ row: Int, _ col: Int) -> [String?]? { nil }
 	func currentChoice(_ row: Int, _ col: Int) -> String? { nil }
@@ -779,7 +782,13 @@ final class GridController: NSObject, NSTableViewDelegate, NSTableViewDataSource
 		// MARK: 지금 칸 (엑셀처럼: 좌우 방향키로 옮기고 엔터로 그 칸 고치기)
 
 		/// 지금 칸의 컬럼 (NSTableColumn 식별자 = 공급자 컬럼 번호). 고른 행의 이 칸에 테두리
-		private(set) var cursorKey: String?
+		private(set) var cursorKey: String? { didSet { reportCursor() } }
+
+		/// 공급자에게 지금 칸(행 · 컬럼)을 알린다 (행 하나를 골랐을 때만 테두리가 있으니 그때만). ⌘F 조건 줄이 쓴다
+		private func reportCursor() {
+			let rows = table.selectedRowIndexes
+			source.cursorCellChanged(rows.count == 1 ? cursorKey.flatMap { Int($0) }.map { (row: rows.first!, col: $0) } : nil)
+		}
 
 		func setCursor(_ key: String?) {
 			guard key != cursorKey else { return }
@@ -1134,6 +1143,7 @@ final class GridController: NSObject, NSTableViewDelegate, NSTableViewDataSource
 			if table.selectedRowIndexes.count > 1 { setCursor(nil) }
 			// 지금 칸 테두리는 고른 행에만: 이미 골라져 있던 행은 다시 그려지지 않아 테두리가 남았다
 			else if cursorKey != nil { redrawCursor() }
+			reportCursor()
 			// 두 표의 선택을 맞춘다
 			if frozenCount > 0, !syncingSelection, let from = notification.object as? NSTableView {
 				syncingSelection = true

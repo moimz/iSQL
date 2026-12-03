@@ -83,7 +83,7 @@ struct TabArea: View {
 			setMode: { m in active?.mode = m },
 			filterOn: d.map { $0.showFilter } ?? o.map { $0.showSearch },
 			toggleFilter: {
-				if let d = active { d.mode = .data; d.showFilter.toggle() }
+				if let d = active { d.mode = .data; d.toggleFilterBar() }
 				else if let o = activeOverview { o.showSearch.toggle(); if !o.showSearch { o.searchText = "" } }
 			},
 			infoOn: d == nil ? nil : focusedInfoOn,
@@ -188,7 +188,7 @@ struct TabArea: View {
 				ToolbarItem {
 					let structure = d.mode == .structure
 					Button {
-						if structure { toggleFocusedInfo() } else { d.showFilter.toggle() }
+						if structure { toggleFocusedInfo() } else { d.toggleFilterBar() }
 					} label: {
 						Image(systemName: structure ? "sidebar.right" : "magnifyingglass")
 							.foregroundStyle((structure ? focusedInfoOn : (d.showFilter || !d.whereClause.isEmpty)) ? Color.accentColor : Color.primary)

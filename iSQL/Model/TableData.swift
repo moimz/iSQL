@@ -137,6 +137,27 @@ final class TableData: ColumnOrderTracking {
 		filters.append(row)
 		focusFilterID = row.id
 	}
+	/// 표의 지금 칸(흰 테두리). 행 하나를 골랐을 때만
+	@ObservationIgnored var cursorCell: (row: Int, col: Int)?
+
+	/// ⌘F: 조건 줄 켜고 끄기. 켤 때 걸린 조건이 없고 지금 칸이 있으면 그 컬럼 = 그 칸 값을 넣어 둔다 (적용은 사용자가 ↩, 사용자 2026-12-04)
+	func toggleFilterBar() {
+		if showFilter { showFilter = false; return }
+		let empty = whereClause.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+			&& !filters.contains { $0.enabled && ($0.sql(dialect) != nil) }
+		if empty, let (r, i) = cursorCell, i < columns.count, r < rowCount {
+			let c = columns[i]
+			searchColumn(c.orgName.isEmpty ? c.name : c.orgName)
+			// 바이너리 칸은 컬럼만. NULL 이면 IS NULL
+			if !c.isBinary, let k = filters.firstIndex(where: { $0.id == focusFilterID }) {
+				if let text = value(r, i).string { filters[k].op = .eq; filters[k].value = text }
+				else { filters[k].op = .isNull; filters[k].value = "" }
+			}
+		} else {
+			showFilter = true
+		}
+	}
+
 	/// 필터 줄 (바꾸면 whereClause 를 다시 만든다)
 	var filters: [FilterRow] = []
 	/// true = 모두 만족(AND), false = 하나라도(OR)
@@ -561,6 +582,7 @@ struct LongEditRequest: Identifiable {
 
 extension TableData: GridSource {
 	var gridID: String { tab }
+	func cursorCellChanged(_ cell: (row: Int, col: Int)?) { cursorCell = cell }
 
 	var gridColumns: [GridColumn] {
 		let comments = Dictionary((session.columns[table.id] ?? []).map { ($0.name, $0.comment) }, uniquingKeysWith: { a, _ in a })
