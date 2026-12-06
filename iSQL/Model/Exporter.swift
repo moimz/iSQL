@@ -559,8 +559,9 @@ extension TableData: ExportSource {
 	func fetchRows(offset: Int, limit: Int) async throws -> [[Value]] {
 		let pk = (session.columns[table.id] ?? []).filter { $0.key == "PRI" }.map { dialect.quote($0.name) }
 		var orderParts: [String] = []
-		if let sort { orderParts.append(dialect.quote(sort.column) + (sort.ascending ? " ASC" : " DESC")) }
-		orderParts += pk.filter { $0 != sort.map { dialect.quote($0.column) } }
+		for s in sorts { orderParts.append(dialect.quote(s.column) + (s.ascending ? " ASC" : " DESC")) }
+		let sorted = Set(sorts.map { dialect.quote($0.column) })
+		orderParts += pk.filter { !sorted.contains($0) }
 		let order = orderParts.isEmpty ? "" : " ORDER BY " + orderParts.joined(separator: ", ")
 		let sql = dialect.paged("SELECT * FROM \(dialect.quote(table: table))\(appliedWhere.isEmpty ? "" : " WHERE " + appliedWhere)\(order)", limit: limit, offset: offset)
 		return try await session.query(sql).last?.rows ?? []

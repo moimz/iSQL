@@ -95,6 +95,10 @@ protocol GridSource: AnyObject {
 	func setText(_ row: Int, _ col: Int, _ text: String)
 
 	var currentSort: (key: String, ascending: Bool)? { get }
+	/// 여러 컬럼 정렬 (앞이 먼저). 지원 안 하면 currentSort 하나
+	var currentSorts: [(key: String, ascending: Bool)] { get }
+	/// 정렬 컬럼을 뒤에 더한다. ascending nil(⇧ 클릭) = 새로면 오름차순, 이미 있으면 방향만 바꾼다. 못 하면 false
+	func addSort(_ key: String, ascending: Bool?) -> Bool
 	/// 정렬 요청. 못 하면 false (삑)
 	func sort(by key: String?, ascending: Bool) -> Bool
 
@@ -157,6 +161,8 @@ extension GridSource {
 	var canEdit: Bool { false }
 	func setText(_ row: Int, _ col: Int, _ text: String) {}
 	var currentSort: (key: String, ascending: Bool)? { nil }
+	var currentSorts: [(key: String, ascending: Bool)] { currentSort.map { [$0] } ?? [] }
+	func addSort(_ key: String, ascending: Bool?) -> Bool { false }
 	func sort(by key: String?, ascending: Bool) -> Bool { false }
 	func headerMenu(_ col: Int) -> [GridMenuItem] { [] }
 	func cellMenu(row: Int, col: Int?, selection: IndexSet) -> [GridMenuItem] { [] }
@@ -327,7 +333,9 @@ final class GridController: NSObject, NSTableViewDelegate, NSTableViewDataSource
 			table.columnAutoresizingStyle = .noColumnAutoresizing
 			table.rowHeight = 24
 			table.intercellSpacing = NSSize(width: 0, height: 0)
-			table.headerView = GridHeaderView(frame: NSRect(x: 0, y: 0, width: 0, height: 28))
+			let hv = GridHeaderView(frame: NSRect(x: 0, y: 0, width: 0, height: 28))
+			hv.onShiftClick = { [weak self] tc in self?.shiftClicked(tc) }
+			table.headerView = hv
 			table.headerView?.menu = makeHeaderMenu()
 			table.target = self
 			table.doubleAction = #selector(doubleClicked(_:))
@@ -583,6 +591,7 @@ final class GridController: NSObject, NSTableViewDelegate, NSTableViewDataSource
 			f.intercellSpacing = table.intercellSpacing
 			let fh = GridHeaderView(frame: NSRect(x: 0, y: 0, width: 0, height: table.headerView?.frame.height ?? 28))
 			fh.drawsBottomLine = true
+			fh.onShiftClick = { [weak self] tc in self?.shiftClicked(tc) }
 			// 제 층(layer)이 없으면 스크롤 뷰 층에 그려져 스크롤 뷰의 다른 층(가장자리 흐림) 밑에 깔려 검게 보였다
 			fh.wantsLayer = true
 			f.headerView = fh
@@ -977,14 +986,19 @@ final class GridController: NSObject, NSTableViewDelegate, NSTableViewDataSource
 		func applySortIndicator() {
 			settingSort = true
 			defer { settingSort = false }
-			let sort = source.currentSort
-			table.sortDescriptors = sort.map { [NSSortDescriptor(key: $0.key, ascending: $0.ascending)] } ?? []
+			let sorts = source.currentSorts
+			table.sortDescriptors = sorts.map { NSSortDescriptor(key: $0.key, ascending: $0.ascending) }
 			if frozenCount > 0 { frozen.sortDescriptors = table.sortDescriptors }
 			for tc in table.tableColumns + (frozenCount > 0 ? frozen.tableColumns : []) {
-				let on = sort != nil && tc.sortDescriptorPrototype?.key == sort?.key
+				let i = sorts.firstIndex { $0.key == tc.sortDescriptorPrototype?.key }
 				if let cell = tc.headerCell as? GridHeaderCell {
 					var t = cell.tag & GridHeaderCell.keyBit
-					if on { t |= GridHeaderCell.sortBit; if sort?.ascending == false { t |= GridHeaderCell.descBit } }
+					if let i {
+						t |= GridHeaderCell.sortBit
+						if !sorts[i].ascending { t |= GridHeaderCell.descBit }
+						// 둘 이상이면 꺾쇠 옆에 순서 번호
+						if sorts.count > 1 { t |= (i + 1) << GridHeaderCell.rankShift }
+					}
 					cell.tag = t
 				}
 			}
@@ -999,6 +1013,19 @@ final class GridController: NSObject, NSTableViewDelegate, NSTableViewDataSource
 
 		private func sort(_ key: String?, ascending: Bool) {
 			if !source.sort(by: key, ascending: ascending) { NSSound.beep() }
+			applySortIndicator()
+		}
+
+		private func shiftClicked(_ tc: NSTableColumn) {
+			guard let col = colIndex(tc), col < columns.count, columns[col].sortable else { NSSound.beep(); return }
+			addSort(columns[col].key, ascending: nil)
+		}
+
+		/// ⇧ 누르고 제목 클릭 · 메뉴 "정렬 추가" (사용자 2026-12-06). 정렬이 없으면 그 컬럼 하나로
+		func addSort(_ key: String, ascending: Bool?) {
+			guard source.sortable else { return }
+			let ok = source.currentSorts.isEmpty ? source.sort(by: key, ascending: ascending ?? true) : source.addSort(key, ascending: ascending)
+			if !ok { NSSound.beep() }
 			applySortIndicator()
 		}
 
@@ -1413,7 +1440,13 @@ final class GridController: NSObject, NSTableViewDelegate, NSTableViewDataSource
 				let sortItems: [GridMenuItem] = !source.sortable || !columns[col].sortable ? [] : [
 					.action("오름차순 정렬") { self.sort(key, ascending: true) },
 					.action("내림차순 정렬") { self.sort(key, ascending: false) },
-				] + (source.currentSort != nil ? [.action("정렬 없애기") { self.sort(nil, ascending: true) }] : [])
+				] + (source.currentSort == nil ? [] : [
+					.submenu("정렬 추가 (⇧ 클릭)", [
+						.action("오름차순 정렬") { self.addSort(key, ascending: true) },
+						.action("내림차순 정렬") { self.addSort(key, ascending: false) },
+					]),
+					.action("정렬 제거") { self.sort(nil, ascending: true) },
+				])
 				if !items.isEmpty { items.append(.separator) }
 				// 컬럼 고정: 본 표 보이는 순서로 이 컬럼까지
 				let display = self.table.tableColumns.firstIndex { colIndex($0) == col } ?? 0
@@ -1840,6 +1873,21 @@ final class GridHeaderView: NSTableHeaderView {
 	}
 	/// 아래 경계선 (고정 칸 머리: 본 표 머리는 스크롤 가장자리 효과가 그린다)
 	var drawsBottomLine = false
+	/// ⇧ 누르고 제목 클릭 (정렬 추가). AppKit 은 ⇧ 클릭을 컬럼 고르기로 써서 정렬로 오지 않았다
+	var onShiftClick: ((NSTableColumn) -> Void)?
+
+	override func mouseDown(with event: NSEvent) {
+		if event.modifierFlags.contains(.shift), let tv = tableView, let onShiftClick {
+			let p = convert(event.locationInWindow, from: nil)
+			let i = column(at: p)
+			// 경계(너비 조절) 근처는 그대로
+			if i >= 0, i < tv.tableColumns.count {
+				let r = headerRect(ofColumn: i)
+				if p.x > r.minX + 3, p.x < r.maxX - 3 { onShiftClick(tv.tableColumns[i]); return }
+			}
+		}
+		super.mouseDown(with: event)
+	}
 
 	override var wantsUpdateLayer: Bool { false }
 
@@ -1890,6 +1938,9 @@ final class GridHeaderCell: NSTableHeaderCell {
 	static let keyBit = 1
 	static let sortBit = 2
 	static let descBit = 4
+	/// 여러 컬럼 정렬일 때 순서 번호 (1부터, 이 자리부터)
+	static let rankShift = 8
+	private var rank: Int { tag >> Self.rankShift }
 	private var comment: String { representedObject as? String ?? "" }
 	private var isKey: Bool { tag & Self.keyBit != 0 }
 	/// 정렬 화살표가 오른쪽에 그려지므로 그만큼 비운다
@@ -1917,6 +1968,12 @@ final class GridHeaderCell: NSTableHeaderCell {
 			if let img = Self.chevron(isDescending) {
 				let s = img.size
 				img.draw(in: NSRect(x: r.maxX + 16 - s.width, y: r.midY - s.height / 2, width: s.width, height: s.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+			}
+			if rank > 0 {
+				let n = NSAttributedString(string: "\(rank)", attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .semibold), .foregroundColor: NSColor.secondaryLabelColor])
+				let ns = n.size()
+				r.size.width -= ns.width + 1
+				n.draw(at: NSPoint(x: r.maxX + 1, y: r.midY - ns.height / 2))
 			}
 		}
 		var x = r.minX

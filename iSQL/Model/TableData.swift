@@ -117,7 +117,8 @@ final class TableData: ColumnOrderTracking {
 	/// 값 칸에 커서를 줄 조건 줄 (이 컬럼으로 찾기)
 	var focusFilterID: UUID?
 	/// 컬럼 제목을 눌러 고른 정렬 (서버에서 ORDER BY)
-	var sort: (column: String, ascending: Bool)?
+	/// 앞이 먼저. ⇧ 누르고 제목을 누르면 뒤에 더한다 (사용자 2026-12-06)
+	var sorts: [(column: String, ascending: Bool)] = []
 
 	/// 이 컬럼으로 찾기: 조건 줄을 보이고, 그 컬럼 줄이 없으면 추가해서 값 칸에 커서를 둔다.
 	/// 값을 아직 안 넣은 줄 하나뿐이면 새 줄을 늘리지 않고 그 줄의 컬럼을 바꾼다
@@ -360,8 +361,9 @@ final class TableData: ColumnOrderTracking {
 		let pk = (session.columns[table.id] ?? []).filter { $0.key == "PRI" }.map { dialect.quote($0.name) }
 		// 고른 정렬이 먼저, 같은 값끼리는 기본 키 순
 		var orderParts: [String] = []
-		if let sort, let expr = sortExpression(sort.column) { orderParts.append(expr + (sort.ascending ? " ASC" : " DESC")) }
-		orderParts += pk.filter { $0 != sort.map { dialect.quote($0.column) } }
+		for s in sorts { if let expr = sortExpression(s.column) { orderParts.append(expr + (s.ascending ? " ASC" : " DESC")) } }
+		let sorted = Set(sorts.map { dialect.quote($0.column) })
+		orderParts += pk.filter { !sorted.contains($0) }
 		let order = orderParts.isEmpty ? "" : " ORDER BY " + orderParts.joined(separator: ", ")
 		let filter = whereClause.trimmingCharacters(in: .whitespacesAndNewlines)
 		if filter != appliedWhere { knownTotal = nil }
@@ -534,7 +536,7 @@ final class TableData: ColumnOrderTracking {
 		let cols = visibleColumns.map { $0.filter { columns.indices.contains($0) }.map { dialect.quote(columnName($0)) }.joined(separator: ", ") }
 		var s = "SELECT \(cols.flatMap { $0.isEmpty ? nil : $0 } ?? "*") FROM \(dialect.quote(table.schema)).\(dialect.quote(table.name))"
 		if !appliedWhere.isEmpty { s += " WHERE " + appliedWhere }
-		if let sort { s += " ORDER BY " + dialect.quote(sort.column) + (sort.ascending ? " ASC" : " DESC") }
+		if !sorts.isEmpty { s += " ORDER BY " + sorts.map { dialect.quote($0.column) + ($0.ascending ? " ASC" : " DESC") }.joined(separator: ", ") }
 		return s
 	}
 
@@ -708,7 +710,16 @@ extension TableData: GridSource {
 		                           text: v.string ?? "", wasNull: v == .null, jsonColumn: isJSONColumn(col))
 	}
 
-	var currentSort: (key: String, ascending: Bool)? { sort.map { ($0.column, $0.ascending) } }
+	var currentSort: (key: String, ascending: Bool)? { sorts.first.map { ($0.column, $0.ascending) } }
+	var currentSorts: [(key: String, ascending: Bool)] { sorts.map { ($0.column, $0.ascending) } }
+
+	func addSort(_ key: String, ascending: Bool?) -> Bool {
+		if hasChanges || sortExpression(key) == nil { return false }
+		if let i = sorts.firstIndex(where: { $0.column == key }) { sorts[i].ascending = ascending ?? !sorts[i].ascending }
+		else { sorts.append((key, ascending ?? true)) }
+		Task { @MainActor in await load() }
+		return true
+	}
 
 	/// 서버에서 ORDER BY 로 다시 읽는다. 저장 안 한 변경이 있으면 사라지니 하지 않는다
 	/// 그 컬럼으로 정렬할 식 (정렬할 수 없는 형식이면 nil — Oracle 의 JSON · LONG 등)
@@ -720,7 +731,7 @@ extension TableData: GridSource {
 	func sort(by key: String?, ascending: Bool) -> Bool {
 		if hasChanges { return false }
 		if let key, sortExpression(key) == nil { return false }
-		sort = key.map { ($0, ascending) }
+		sorts = key.map { [($0, ascending)] } ?? []
 		Task { @MainActor in await load() }
 		return true
 	}
