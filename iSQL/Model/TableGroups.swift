@@ -86,6 +86,8 @@ enum TableGrouping {
 		case .underscore:
 			var start = name.startIndex
 			var i = name.startIndex
+			// 이름이 _ 로 시작하면 그 _ 는 첫 토막에 붙인다: _im_core_apps → _im ▸ core ▸ apps (im_* 그룹에 섞이지 않게, 사용자 2026-12-15)
+			while i < name.endIndex, name[i] == "_" { i = name.index(after: i) }
 			while i < name.endIndex {
 				if name[i] == "_" {
 					if start < i { out.append((String(name[start..<i]), start)) }
@@ -98,8 +100,15 @@ enum TableGrouping {
 			// 소문자·숫자 → 대문자, 대문자 줄 → 대문자+소문자(HTTPServer → HTTP · Server) 에서 끊는다. _ 도 끊는 자리
 			let chars = Array(name.indices)
 			var start: String.Index?
+			// 이름 앞의 _ 는 첫 토막에 붙인다 (언더바 방식과 같게)
+			var leading = true
 			for (n, i) in chars.enumerated() {
 				let c = name[i]
+				if leading, c == "_" {
+					if start == nil { start = i }
+					continue
+				}
+				leading = false
 				if c == "_" {
 					if let s = start { out.append((String(name[s..<i]), s)) }
 					start = nil
